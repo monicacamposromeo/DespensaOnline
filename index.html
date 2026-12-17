@@ -159,6 +159,7 @@
                             <button class="btn btn-secondary btn-icon-only" id="btn-week-next" aria-label="Semana siguiente">›</button>
                         </div>
                         <button class="btn btn-secondary" id="btn-week-today">Hoy</button>
+                        <button class="btn btn-secondary" id="btn-compartir-menu">Compartir</button>
                     </div>
 
                     <!-- Vista móvil: un día a la vez -->
@@ -551,6 +552,31 @@
         </div>
     </div>
 
+    <!-- Modal: compartir el menú como texto o imagen (js/compartir-menu.js) -->
+    <div class="modal-backdrop hidden" id="modal-compartir-menu">
+        <div class="modal">
+            <div class="sheet-handle"></div>
+            <div class="modal-header">
+                <h2>Compartir menú</h2>
+                <button class="modal-close" id="btn-close-modal-compartir" aria-label="Cerrar"><svg class="icon-sm"><use href="#ic-x"/></svg></button>
+            </div>
+            <div id="compartir-alcance" class="compartir-alcance">
+                <button type="button" class="compartir-opt active" id="compartir-opt-solo">
+                    <span class="compartir-opt-titulo">Solo esta semana</span>
+                    <span class="compartir-opt-detalle"></span>
+                </button>
+                <button type="button" class="compartir-opt" id="compartir-opt-desde-hoy">
+                    <span class="compartir-opt-titulo"></span>
+                    <span class="compartir-opt-detalle"></span>
+                </button>
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn btn-secondary" id="btn-compartir-texto">Copiar texto</button>
+                <button type="button" class="btn btn-primary" id="btn-compartir-imagen">Imagen</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Modal: alertas -->
     <div class="modal-backdrop hidden" id="modal-alertas">
         <div class="modal">
@@ -692,6 +718,7 @@
     <script src="./js/despensa.js"></script>
     <script src="./js/recetas.js"></script>
     <script src="./js/menu.js"></script>
+    <script src="./js/compartir-menu.js"></script>
     <script src="./js/lista-compra.js"></script>
     <script src="./js/alertas.js"></script>
     <script src="./js/descongelar.js"></script>

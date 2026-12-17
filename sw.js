@@ -1,4 +1,4 @@
-const CACHE_NAME = 'despensa-online-v4'; // subir el número al cambiar el set de assets cacheados
+const CACHE_NAME = 'despensa-online-v5'; // subir el número al cambiar el set de assets cacheados
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -13,6 +13,7 @@ const ASSETS_TO_CACHE = [
     './js/despensa.js',
     './js/recetas.js',
     './js/menu.js',
+    './js/compartir-menu.js',
     './js/lista-compra.js',
     './js/alertas.js',
     './js/descongelar.js',

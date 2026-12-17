@@ -406,6 +406,14 @@ textarea.form-input { resize: vertical; font-family: inherit; }
 .week-nav { display: flex; align-items: center; gap: 10px; }
 .week-range-label { font-weight: 600; min-width: 150px; text-align: center; font-size: 0.9rem; }
 
+/* Ventana "Compartir menú": elección de alcance */
+.compartir-alcance { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.compartir-opt { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 10px 12px; border: 1.5px solid var(--border, #d5d9de); border-radius: 10px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.compartir-opt.active { border-color: var(--primary); background: var(--primary-light); }
+.compartir-opt:disabled { opacity: 0.5; cursor: not-allowed; }
+.compartir-opt-titulo { font-weight: 600; }
+.compartir-opt-detalle { font-size: 0.85rem; opacity: 0.75; }
+
 /* Vista móvil: tira de días + agenda de un día */
 .daystrip { display: flex; gap: 7px; overflow-x: auto; padding: 4px 0 16px; margin: 0 -2px; }
 .daystrip::-webkit-scrollbar { display: none; }

@@ -75,6 +75,7 @@ const DOM = {
     // App shell / navigation
     btnThemeToggle: document.getElementById('btn-theme-toggle'),
     inAjusteLlevoTupper: document.getElementById('in-ajuste-llevo-tupper'),
+    inAjusteDiaCompra: document.getElementById('in-ajuste-dia-compra'),
     themeText: document.querySelector('.theme-text'),
     navExitApp: document.getElementById('nav-exit-app'),
     screens: document.querySelectorAll('.app-screen'),
@@ -127,6 +128,15 @@ const DOM = {
     btnWeekNext: document.getElementById('btn-week-next'),
     btnWeekToday: document.getElementById('btn-week-today'),
     weekRangeLabel: document.getElementById('week-range-label'),
+    btnDiaCompra: document.getElementById('btn-dia-compra'),
+    diaCompraLabel: document.getElementById('dia-compra-label'),
+    modalDiaCompra: document.getElementById('modal-dia-compra'),
+    btnCloseModalDiaCompra: document.getElementById('btn-close-modal-dia-compra'),
+    formDiaCompra: document.getElementById('form-dia-compra'),
+    inDiaCompraFecha: document.getElementById('in-dia-compra-fecha'),
+    diaCompraHint: document.getElementById('dia-compra-hint'),
+    btnRestablecerDiaCompra: document.getElementById('btn-restablecer-dia-compra'),
+    btnCancelDiaCompra: document.getElementById('btn-cancel-dia-compra'),
     btnGenerarLista: document.getElementById('btn-generar-lista'),
     menuGrid: document.getElementById('menu-grid'),
     menuDaystrip: document.getElementById('menu-daystrip'),
@@ -163,6 +173,7 @@ const DOM = {
     inProductoStockMinimo: document.getElementById('in-producto-stock-minimo'),
     inProductoSupermercado: document.getElementById('in-producto-supermercado'),
     inProductoSupermercadoNuevo: document.getElementById('in-producto-supermercado-nuevo'),
+    inProductoCompraAparte: document.getElementById('in-producto-compra-aparte'),
     inProductoIcono: document.getElementById('in-producto-icono'),
     btnSubmitProducto: document.getElementById('btn-submit-producto'),
     btnCancelEditProducto: document.getElementById('btn-cancel-edit-producto'),
@@ -461,6 +472,59 @@ function llevoTupper() {
     return state.ajustes.llevo_tupper !== false;
 }
 
+/* ==========================================================================
+   Días de compra. Cada semana tiene UN día de compra: el habitual (Configuración, ajuste
+   `dia_compra`, 0 = lunes … 6 = domingo; por defecto lunes) o el que se haya elegido solo
+   para esa semana desde el Menú (ajuste `compras_excepciones`: { lunesDeLaSemana: fecha }).
+   Cada comida del menú se compra en la última compra anterior a ella; el día de compra, el
+   desayuno y la comida entran en la compra anterior y la cena en la de ese día.
+   ========================================================================== */
+function getDiaCompraHabitual() {
+    const dia = parseInt(state.ajustes.dia_compra, 10);
+    return dia >= 0 && dia <= 6 ? dia : 0;
+}
+
+// Fecha de compra de la semana que empieza el lunes `lunesISO`.
+function getFechaCompraSemana(lunesISO) {
+    const excepcion = (state.ajustes.compras_excepciones || {})[lunesISO];
+    return excepcion || addDaysToISO(lunesISO, getDiaCompraHabitual());
+}
+
+function tieneExcepcionCompra(lunesISO) {
+    return !!(state.ajustes.compras_excepciones || {})[lunesISO];
+}
+
+// ¿Es `fecha` día de compra? (una compra movida puede caer fuera de su semana, por eso se
+// miran también las semanas contiguas)
+function esDiaDeCompra(fecha) {
+    const lunes = getMonday(new Date(fecha + 'T00:00:00'));
+    return [-7, 0, 7].some(desfase => getFechaCompraSemana(addDaysToISO(lunes, desfase)) === fecha);
+}
+
+// Una compra pendiente de un día pasado se hace "hoy".
+function fechaCompraEfectiva(fecha) {
+    const hoy = todayISO();
+    return !fecha || fecha < hoy ? hoy : fecha;
+}
+
+// Compra (fecha) que cubre los ingredientes de la comida `tipo` del día `fecha`, tal cual:
+// puede ser una compra ya pasada (si lo de esa comida no se compró entonces, es un faltante).
+function getCompraQueCubre(fecha, tipo) {
+    const lunes = getMonday(new Date(fecha + 'T00:00:00'));
+    let mejor = null;
+    [-7, 0, 7].forEach(desfase => {
+        const compra = getFechaCompraSemana(addDaysToISO(lunes, desfase));
+        const cubre = compra < fecha || (compra === fecha && tipo === 'cena');
+        if (cubre && (!mejor || compra > mejor)) mejor = compra;
+    });
+    return mejor || addDaysToISO(lunes, -1);
+}
+
+// Igual, pero una compra ya pasada se hace "hoy".
+function getFechaCompraDeComida(fecha, tipo) {
+    return fechaCompraEfectiva(getCompraQueCubre(fecha, tipo));
+}
+
 // Tipo de precocinado que manda en las alertas: el de la receta, salvo un tupper cuando el
 // ajuste está desactivado, que pasa a 'mismo_dia' (cocinar al momento: "Hoy toca cocinar"
 // ese día y lo congelado se descongela la víspera, como cualquier otro plato).
@@ -512,9 +576,11 @@ function productoEstaEnUso(productoId) {
 
 // Suma la cantidad de todos los lotes activos de un producto: el stock disponible real,
 // independientemente de en qué ubicación (nevera/congelador/despensa) esté repartido.
-function getStockDisponible(productoId) {
+// No cuenta lo caducado: un lote cuenta mientras no haya caducado en `fechaRef` (por defecto
+// hoy); el día de su caducidad todavía sirve, igual que en generarListaCompra().
+function getStockDisponible(productoId, fechaRef = todayISO()) {
     return state.despensa
-        .filter(l => l.activa && String(l.productoId) === String(productoId))
+        .filter(l => l.activa && String(l.productoId) === String(productoId) && (!l.fecha_caducidad || l.fecha_caducidad >= fechaRef))
         .reduce((sum, l) => sum + (parseFloat(l.cantidad) || 0), 0);
 }
 

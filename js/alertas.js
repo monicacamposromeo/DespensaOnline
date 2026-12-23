@@ -196,12 +196,26 @@ function getNecesidadesDelDia(fecha) {
 // menos lo que consuman las recetas del menú desde hoy hasta la víspera. Se trunca a 0 día a
 // día (si un día no llega, se da por hecho que compras justo lo que falta para ese día, que
 // es lo que pide su alerta "Compra…"). Para `fecha` = hoy es el stock actual sin más.
+// Sin contar lo caducado: cada día se gasta primero lo que caduca antes (FEFO) y solo de los
+// lotes vigentes ese día; al final solo suman los lotes que siguen vigentes en `fecha`.
 function getStockProyectado(productoId, fecha) {
-    let stock = getStockDisponible(productoId);
+    const lotes = state.despensa
+        .filter(l => l.activa && String(l.productoId) === String(productoId))
+        .map(l => ({ resto: parseFloat(l.cantidad) || 0, caducidad: l.fecha_caducidad || null }))
+        .sort((a, b) => (a.caducidad || '9999-99-99').localeCompare(b.caducidad || '9999-99-99'));
     for (let d = todayISO(); d < fecha; d = addDaysToISO(d, 1)) {
-        stock = Math.max(0, stock - (getNecesidadesDelDia(d)[productoId] || 0));
+        let falta = getNecesidadesDelDia(d)[productoId] || 0;
+        for (const lote of lotes) {
+            if (falta <= 0) break;
+            if (lote.caducidad && lote.caducidad < d) continue;
+            const toma = Math.min(lote.resto, falta);
+            lote.resto -= toma;
+            falta -= toma;
+        }
     }
-    return stock;
+    return lotes
+        .filter(l => !l.caducidad || l.caducidad >= fecha)
+        .reduce((sum, l) => sum + l.resto, 0);
 }
 
 // Día en texto relativo al día REAL de hoy (no al de referencia de getAlertas()), para que

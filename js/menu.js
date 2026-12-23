@@ -11,12 +11,17 @@ function renderMenuSemanal() {
     const hoy = todayISO();
     DOM.weekRangeLabel.textContent = `${formatDate(dias[0])} - ${formatDate(dias[6])}`;
 
+    const fechaCompra = getFechaCompraSemana(state.selectedWeekStart);
+    DOM.diaCompraLabel.textContent = `Compra: ${nombreDiaSemana(fechaCompra).slice(0, 3).toLowerCase()} ${formatDate(fechaCompra).slice(0, 5)}`;
+    DOM.btnDiaCompra.classList.toggle('btn-cambiado', tieneExcepcionCompra(state.selectedWeekStart));
+
     let html = '<div class="menu-grid-inner">';
     html += '<div class="menu-grid-corner"></div>';
     dias.forEach((fecha, i) => {
         const claseHoy = fecha === hoy ? ' today' : '';
         const nota = getNotaDia(fecha);
-        html += `<div class="menu-grid-day-header${claseHoy}">${DIAS_SEMANA_LABELS[i]}<br><span class="menu-grid-day-date">${formatDate(fecha)}</span>
+        const compraTag = esDiaDeCompra(fecha) ? '<span class="menu-compra-tag" title="Día de compra: el desayuno y la comida entran en la compra anterior; la cena, en esta">🛒 Compra</span>' : '';
+        html += `<div class="menu-grid-day-header${claseHoy}">${DIAS_SEMANA_LABELS[i]}<br><span class="menu-grid-day-date">${formatDate(fecha)}</span>${compraTag}
             <button type="button" class="menu-nota-btn${nota ? ' has-nota' : ''}" data-nota-fecha="${fecha}" title="${escapeHtml(nota || 'Añadir nota')}">${nota ? escapeHtml(nota) : '+ Nota'}</button></div>`;
     });
 
@@ -132,7 +137,10 @@ function renderAgendaDia() {
             <span class="meal-value${nota ? '' : ' empty'}">${nota ? escapeHtml(nota) : 'Añadir nota del día'}</span>
             <svg class="icon-sm"><use href="#ic-chev-right"/></svg>
         </button>`;
-    DOM.menuAgenda.innerHTML = notaHtml + TIPOS_COMIDA.map(tipo => {
+    const compraHtml = esDiaDeCompra(fecha)
+        ? '<p class="menu-compra-aviso">🛒 Día de compra: el desayuno y la comida entran en la compra anterior; la cena, en esta.</p>'
+        : '';
+    DOM.menuAgenda.innerHTML = notaHtml + compraHtml + TIPOS_COMIDA.map(tipo => {
         const entradas = state.menuSemanal.filter(m => m.activa && m.fecha === fecha && m.tipo_comida === tipo);
 
         const notaComida = getNotaComida(fecha, tipo);
@@ -480,6 +488,57 @@ function handleNotaDiaSubmit(e) {
 
 function handleDeleteNotaDia() {
     return guardarNotaDia('', 'Nota borrada');
+}
+
+/* ==========================================================================
+   Día de compra de la semana visible: el habitual (Configuración) o uno elegido solo para
+   esa semana (ajuste `compras_excepciones`, { lunesDeLaSemana: fechaDeCompra }).
+   ========================================================================== */
+function openDiaCompraModal() {
+    const lunes = state.selectedWeekStart;
+    const habitual = addDaysToISO(lunes, getDiaCompraHabitual());
+    DOM.inDiaCompraFecha.value = getFechaCompraSemana(lunes);
+    DOM.diaCompraHint.textContent = `Semana del ${formatDate(lunes)}. El día habitual es el ${nombreDiaSemana(habitual).toLowerCase()} ${formatDate(habitual)}.`;
+    DOM.btnRestablecerDiaCompra.classList.toggle('hidden', !tieneExcepcionCompra(lunes));
+    DOM.modalDiaCompra.classList.remove('hidden');
+    DOM.inDiaCompraFecha.focus();
+}
+
+function closeDiaCompraModal() {
+    DOM.modalDiaCompra.classList.add('hidden');
+}
+
+// Guarda las excepciones olvidando las de semanas ya lejanas, para que el ajuste no crezca sin fin.
+async function guardarExcepcionCompra(lunes, fecha) {
+    const limite = addDaysToISO(getMonday(new Date()), -28);
+    const excepciones = {};
+    Object.entries(state.ajustes.compras_excepciones || {}).forEach(([semana, f]) => {
+        if (semana >= limite && semana !== lunes) excepciones[semana] = f;
+    });
+    if (fecha) excepciones[lunes] = fecha;
+
+    const result = await apiRequest('ajuste', 'POST', { clave: 'compras_excepciones', valor: excepciones });
+    if (result && result.success) {
+        closeDiaCompraModal();
+        renderMenuSemanal();
+        showToast('Día de compra guardado. Vuelve a generar la lista de la compra para aplicarlo.', 'success');
+    } else {
+        showToast(result?.error || 'No se pudo guardar el día de compra (¿falta la tabla "ajustes" en Supabase?)', 'error');
+    }
+}
+
+function handleDiaCompraSubmit(e) {
+    e.preventDefault();
+    const lunes = state.selectedWeekStart;
+    const fecha = DOM.inDiaCompraFecha.value;
+    if (!fecha) return;
+    // Si coincide con el día habitual no hace falta guardar excepción.
+    const habitual = addDaysToISO(lunes, getDiaCompraHabitual());
+    return guardarExcepcionCompra(lunes, fecha === habitual ? null : fecha);
+}
+
+function handleRestablecerDiaCompra() {
+    return guardarExcepcionCompra(state.selectedWeekStart, null);
 }
 
 // Flechas ‹ › del menú: en el móvil (vista de un día) pasan al día anterior/siguiente,

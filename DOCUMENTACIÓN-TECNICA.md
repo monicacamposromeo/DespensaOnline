@@ -128,12 +128,14 @@ create table productos (
   stock_minimo numeric,
   supermercado text,
   icono text,
+  compra_aparte boolean not null default false,
   activa boolean not null default true
 );
 
 -- Si ya tenías la tabla creada de antes:
 -- alter table productos add column stock_minimo numeric;
 -- alter table productos add column supermercado text;
+-- alter table productos add column compra_aparte boolean not null default false;
 
 create table ubicaciones (
   id bigint generated always as identity primary key,
@@ -204,8 +206,11 @@ create table lista_compra (
   cantidad numeric not null,
   comprado boolean not null default false,
   origen text not null default 'manual',
-  fecha_creacion timestamptz not null default now()
+  fecha_creacion timestamptz not null default now(),
+  fecha_compra date -- compra a la que pertenece (filas del menú); null en manual/reposición
 );
+
+-- Si ya tenías la tabla creada de antes: alter table lista_compra add column fecha_compra date;
 
 -- Notas por día del menú ("fuera todo el día"...): una fila por fecha.
 create table notas_menu (
@@ -239,7 +244,7 @@ alter publication supabase_realtime add table despensa, ubicaciones, menu_semana
 
 ### Índice derivado
 
-- `getStockDisponible(productoId)`: suma `cantidad` de todos los lotes de `despensa` con ese `productoId` y `activa = true`. Se recalcula tras cualquier recarga de `despensa`.
+- `getStockDisponible(productoId)`: suma `cantidad` de los lotes de `despensa` con ese `productoId` y `activa = true` que no hayan caducado (a `fechaRef`, por defecto hoy; el propio día de caducidad aún cuenta). Lo caducado no cuenta como stock en ningún cálculo (alertas, reposición, lista de la compra); `getStockProyectado()` además gasta cada día primero lo que caduca antes. Se recalcula tras cualquier recarga de `despensa`.
 - `getProductosPorCaducar(diasAviso = 3)`: filtra lotes activos con `fecha_caducidad` no nula y `fecha_caducidad <= hoy + diasAviso`, clasificando cada uno como `caducado` (`fecha_caducidad < hoy`) o `proximo` (resto). Usado para las alertas de §6.
 
 ## 5. Generación de la lista de la compra (`js/lista-compra.js`)
@@ -247,36 +252,32 @@ alter publication supabase_realtime add table despensa, ubicaciones, menu_semana
 Núcleo funcional de la app: cruza el menú semanal planificado con el stock real de la despensa.
 
 ```
-function generarListaCompra(fechaInicio, fechaFin):
-  necesidades = {}                      // productoId -> cantidad total necesaria
+function generarListaCompra():
+  necesidades = {}                      // "productoId|fecha_compra" -> cantidad a comprar
 
-  entradas = menu_semanal activos con fecha en [fechaInicio, fechaFin] (puede haber varias por hueco, §3)
+  entradas = menu_semanal activos con fecha >= hoy, ordenados por fecha y comida (desayuno, comida, cena)
   para cada entrada:
-    receta = recetas[entrada.recetaId]
     factor = entrada.comensales / receta.comensales_base
-    para cada ingrediente en receta_ingredientes de esa receta:
-      necesidades[ingrediente.productoId] += ingrediente.cantidad * factor
+    para cada ingrediente (salvo los productos-tupper, que se hacen en casa):
+      falta = ingrediente.cantidad * factor
+      consumir de los lotes de despensa del producto, primero los que caducan antes (FEFO),
+        saltándose los lotes que ya habrán caducado el día de esa comida (caducidad < entrada.fecha)
+      si aún falta algo:
+        fecha_compra = entrada.fecha                                   si producto.compra_aparte
+                     = getCompraQueCubre(entrada.fecha, tipo)          en otro caso (puede ser una fecha ya pasada)
+        necesidades["productoId|fecha_compra"] += falta
 
-  para cada (productoId, cantidadNecesaria) en necesidades:
-    disponible = getStockDisponible(productoId)
-    aComprar = max(0, cantidadNecesaria - disponible)
-
-    si aComprar > 0:
-      si existe fila lista_compra con origen='menu', ese productoId y comprado=false:
-        actualizar su cantidad = aComprar
-      si no:
-        crear fila nueva { productoId, cantidad: aComprar, origen: 'menu', comprado: false }
-    si aComprar == 0 y existía esa fila pendiente:
-      eliminarla (la despensa ya cubre la necesidad)
+  sincronizar las filas lista_compra origen='menu' y comprado=false con `necesidades`:
+    crear la que falte, actualizar la cantidad de la que cambie, eliminar las que sobren
 ```
 
-- La función es **idempotente**: se puede volver a ejecutar cada vez que cambia el menú o la despensa mientras se planifica la semana, sin generar duplicados.
-- Las filas `origen = 'manual'` y `origen = 'minimo'` nunca las toca `generarListaCompra()`.
-- **`fechaInicio` nunca cuenta días ya pasados**: la propia función recorta `fechaInicio` a hoy si le llega una fecha anterior, o si no se le pasa ninguna (p. ej. la semana visible empezó en lunes pero hoy es miércoles) — lo planificado en días anteriores a hoy no debe generar necesidad de compra retroactiva. Si toda la semana pedida ya pasó, el rango recortado queda vacío y no se genera ninguna necesidad (y se limpian las filas `origen='menu'` pendientes que ya no correspondan a nada).
-- **`fechaFin` es opcional**: sin ella no hay límite superior, así que se cubre todo el menú planificado a futuro (usado por `generarListaCompraTodas()`, ver abajo).
-- El botón "Generar lista de la compra" (pantalla Menú Semanal) llama a `handleGenerarListaClick()`, que primero pregunta con un `confirm()` si generar con el menú de **todas las semanas planificadas** o solo con el de la **semana que se está viendo**:
-  - **Solo esta semana** (`generarListaCompraSemana()`): `generarListaCompra(fechaInicio, fechaFin)` con el rango de la semana visible en la pantalla Menú Semanal.
-  - **Todas las semanas** (`generarListaCompraTodas()`): `generarListaCompra()` sin argumentos — `fechaInicio` se ancla igualmente a hoy (nunca retroactivo) y `fechaFin` queda sin límite superior, así que cubre cualquier entrada futura del menú, esté o no en la semana visible.
+- **Un día de compra por semana**: el habitual (ajuste `dia_compra`, 0 = lunes … 6 = domingo, por defecto lunes, en Configuración) o uno elegido solo para esa semana desde el Menú (ajuste `compras_excepciones`, `{ lunesDeLaSemana: fechaDeCompra }`). Cada comida se compra en la última compra anterior a ella; el día de compra, el desayuno y la comida entran en la compra anterior y la cena en la de ese día (`getFechaCompraDeComida()`, `js/state.js`). Si la compra que cubría una comida ya pasó y falta algo (se olvidó, o el plato se añadió después), la fila se guarda con esa fecha pasada y la lista la muestra en una sección propia, "Faltante de la compra anterior", la primera y siempre abierta.
+- **Stock y caducidades**: el stock se consume comida a comida en orden cronológico, así que lo que sobra de una compra cubre las siguientes. Un lote que caduca antes de la comida no cuenta como disponible para ella.
+- **`productos.compra_aparte`**: esos productos no entran en ninguna compra semanal; la fila lleva como `fecha_compra` el día en que se necesitan y la lista los muestra en una sección "Aparte".
+- La función es **idempotente**: se puede volver a ejecutar cada vez que cambia el menú o la despensa, sin generar duplicados. Las filas ya compradas, `origen = 'manual'` y `origen = 'minimo'` no se tocan (las manuales y de reposición no tienen `fecha_compra` y la lista las muestra en la primera compra).
+- **Los días pasados no cuentan**: solo se recorren entradas con fecha >= hoy, así que lo planificado antes de hoy no genera necesidad de compra retroactiva.
+- El botón "Generar lista de la compra" (pantalla Menú Semanal) llama a `handleGenerarListaClick()`, que ya no pregunta nada: usa siempre todo el menú planificado y lo reparte por compras. La lista se muestra en secciones desplegables, una por compra (la primera abierta), más "Aparte" al final.
+- Al cambiar el día de compra (habitual o de una semana) hay que volver a generar la lista para que se aplique.
 
 ### Reposición automática por stock mínimo (`actualizarListaReposicion()`)
 

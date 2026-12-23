@@ -242,7 +242,9 @@ async function handleSupabaseWriteAction(action, method, data) {
                 const [row] = await supabaseWrite('productos', 'POST', {
                     nombre: data.nombre, categoria: data.categoria || '', unidad: data.unidad || 'ud',
                     stock_minimo: data.stock_minimo ? parseFloat(data.stock_minimo) : null,
-                    supermercado: data.supermercado || null, icono: data.icono || '', activa: true
+                    supermercado: data.supermercado || null, icono: data.icono || '', activa: true,
+                    // Solo si se marca: así no hace falta la columna si nunca se usa.
+                    ...(data.compra_aparte ? { compra_aparte: true } : {})
                 });
                 state.productos.push(row);
                 return { success: true, id: row.id, message: 'Producto creado' };
@@ -253,6 +255,7 @@ async function handleSupabaseWriteAction(action, method, data) {
                 if (data.stock_minimo !== undefined) payload.stock_minimo = data.stock_minimo ? parseFloat(data.stock_minimo) : null;
                 if (data.supermercado !== undefined) payload.supermercado = data.supermercado || null;
                 if (data.activa !== undefined) payload.activa = !!data.activa;
+                if (data.compra_aparte !== undefined) payload.compra_aparte = !!data.compra_aparte;
                 const [row] = await supabaseWrite(`productos?id=eq.${data.id}`, 'PATCH', payload);
                 if (!row) return { success: false, error: 'Producto no encontrado' };
                 Object.assign(state.productos.find(p => p.id == data.id) || {}, row);
@@ -406,7 +409,9 @@ async function handleSupabaseWriteAction(action, method, data) {
             case 'lista_compra_item': {
                 const [row] = await supabaseWrite('lista_compra', 'POST', {
                     productoId: Number(data.productoId), cantidad: parseFloat(data.cantidad) || 0,
-                    comprado: false, origen: data.origen || 'manual', fecha_creacion: new Date().toISOString()
+                    comprado: false, origen: data.origen || 'manual', fecha_creacion: new Date().toISOString(),
+                    // Solo si la fila pertenece a una compra concreta (filas del menú).
+                    ...(data.fecha_compra ? { fecha_compra: data.fecha_compra } : {})
                 });
                 state.listaCompra.push(row);
                 return { success: true, id: row.id, message: 'Producto añadido a la lista de la compra' };
@@ -415,6 +420,7 @@ async function handleSupabaseWriteAction(action, method, data) {
                 const payload = {};
                 if (data.cantidad !== undefined) payload.cantidad = parseFloat(data.cantidad) || 0;
                 if (data.comprado !== undefined) payload.comprado = !!data.comprado;
+                if (data.fecha_compra !== undefined) payload.fecha_compra = data.fecha_compra || null;
                 const [row] = await supabaseWrite(`lista_compra?id=eq.${data.id}`, 'PATCH', payload);
                 if (!row) return { success: false, error: 'Producto no encontrado en la lista' };
                 Object.assign(state.listaCompra.find(li => li.id == data.id) || {}, row);

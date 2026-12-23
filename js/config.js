@@ -20,7 +20,7 @@ function renderProductosConfig() {
     DOM.productosList.innerHTML = productos.length > 0
         ? productos.map(p => {
             const minimo = parseFloat(p.stock_minimo) || 0;
-            const metaMinimo = (minimo > 0 ? ` · mín. ${formatCantidad(minimo, p.unidad)}` : '') + (p.supermercado ? ` · ${escapeHtml(p.supermercado)}` : '');
+            const metaMinimo = (minimo > 0 ? ` · mín. ${formatCantidad(minimo, p.unidad)}` : '') + (p.supermercado ? ` · ${escapeHtml(p.supermercado)}` : '') + (p.compra_aparte ? ' · compra aparte' : '');
             return `
             <div class="catalog-row catalog-row-clickable" data-producto-edit="${p.id}" title="Editar producto">
                 <span class="mono mono-sm">${escapeHtml(monogramLetter(p.nombre))}</span>
@@ -60,6 +60,7 @@ function openProductoEdit(producto) {
     DOM.inProductoSupermercadoNuevo.value = '';
     DOM.inProductoSupermercadoNuevo.classList.add('hidden');
     DOM.inProductoIcono.value = producto.icono || '';
+    DOM.inProductoCompraAparte.checked = !!producto.compra_aparte;
     DOM.btnSubmitProducto.textContent = 'Guardar cambios';
     DOM.btnCancelEditProducto.classList.remove('hidden');
     DOM.inProductoNombre.focus();
@@ -123,7 +124,8 @@ async function handleNuevoProductoSubmit(e) {
         unidad: DOM.inProductoUnidad.value,
         stock_minimo: DOM.inProductoStockMinimo.value || null,
         supermercado: resolveSelectConNuevo(DOM.inProductoSupermercado, DOM.inProductoSupermercadoNuevo, SUPERMERCADO_NUEVO_VALUE) || null,
-        icono: DOM.inProductoIcono.value || ''
+        icono: DOM.inProductoIcono.value || '',
+        compra_aparte: DOM.inProductoCompraAparte.checked
     };
 
     if (state.editingProductoId) {
@@ -262,6 +264,20 @@ function populateSupermercadoSelectors() {
    ========================================================================== */
 function renderAjustesConfig() {
     DOM.inAjusteLlevoTupper.checked = llevoTupper();
+    DOM.inAjusteDiaCompra.value = String(getDiaCompraHabitual());
+}
+
+async function handleDiaCompraChange() {
+    const anterior = getDiaCompraHabitual();
+    const valor = parseInt(DOM.inAjusteDiaCompra.value, 10);
+    const result = await apiRequest('ajuste', 'POST', { clave: 'dia_compra', valor });
+    if (result && result.success) {
+        showToast('Día de compra guardado. Vuelve a generar la lista de la compra para aplicarlo.', 'success');
+        renderMenuSemanal(); // el indicador y las marcas del menú dependen del día de compra
+    } else {
+        DOM.inAjusteDiaCompra.value = String(anterior);
+        showToast(result?.error || 'No se pudo guardar el ajuste (¿falta la tabla "ajustes" en Supabase?)', 'error');
+    }
 }
 
 async function handleLlevoTupperChange() {

@@ -3,77 +3,117 @@
    Ver DOCUMENTACIÓN-TECNICA.md §5 para la explicación del algoritmo.
    ========================================================================== */
 
-// Pregunta si generar solo con el menú de la semana que se está viendo o con el de todas
-// las semanas planificadas, y lanza la generación correspondiente.
-function handleGenerarListaClick() {
-    const todas = confirm(
-        '¿Generar la lista con el menú de TODAS las semanas planificadas?\n\n' +
-        'Aceptar: todas las semanas.\nCancelar: solo la semana que estás viendo ahora.'
-    );
-    return todas ? generarListaCompraTodas() : generarListaCompraSemana();
-}
-
-async function generarListaCompraSemana() {
-    const dias = getWeekDates(state.selectedWeekStart);
-    await generarListaCompra(dias[0], dias[6]);
+// Genera la lista con TODO el menú planificado de hoy en adelante, repartida por compras
+// (ver getFechaCompraDeComida(), js/state.js): ya no hace falta elegir semana.
+async function handleGenerarListaClick() {
+    const { fallos, primerError } = await generarListaCompra();
     renderListaCompra();
-    showToast('Lista de la compra generada a partir del menú de esta semana', 'success');
+    if (fallos > 0) {
+        showToast(`La lista no se ha generado bien: ${fallos} cambio${fallos === 1 ? '' : 's'} sin guardar (${primerError}). Vuelve a intentarlo.`, 'error');
+        return;
+    }
+    showToast('Lista de la compra generada a partir del menú planificado', 'success');
 }
 
-// Sin fechaFin: no hay límite superior, así que cubre todo el menú planificado a futuro
-// (fechaInicio se sigue anclando a hoy más abajo, igual que en generarListaCompraSemana).
-async function generarListaCompraTodas() {
-    await generarListaCompra();
-    renderListaCompra();
-    showToast('Lista de la compra generada a partir de todo el menú planificado', 'success');
-}
-
-// fechaInicio nunca cuenta días ya pasados: si se pide generar una semana que ya empezó
-// (p. ej. hoy es miércoles y la semana visible arrancaba el lunes), lo comido/planificado
-// en días anteriores a hoy no debe generar necesidad de compra retroactiva. Sin fechaFin,
-// no se limita por arriba (usado por generarListaCompraTodas()).
-async function generarListaCompra(fechaInicio, fechaFin) {
+// Calcula qué hay que comprar y en qué compra, simulando el menú comida a comida desde hoy:
+// cada ingrediente consume primero el stock que caduca antes (FEFO) y solo cuentan los lotes
+// que siguen vigentes el día de esa comida (un lote que caduca antes no sirve para ella). Lo
+// que no cubre el stock se apunta a la compra que corresponde a esa comida
+// (getFechaCompraDeComida()) o, si el producto es de "compra aparte" (productos.compra_aparte),
+// al propio día en que se necesita. Los días ya pasados no generan necesidad retroactiva.
+// Devuelve Map "productoId|fecha_compra" -> { productoId, fechaCompra, cantidad }.
+function calcularNecesidadesCompra() {
     const hoy = todayISO();
-    if (!fechaInicio || fechaInicio < hoy) fechaInicio = hoy;
+    const necesidades = new Map();
 
-    const necesidades = {}; // productoId -> cantidad total necesaria
+    const lotesPorProducto = new Map();
+    const getLotes = (productoId) => {
+        const key = String(productoId);
+        if (!lotesPorProducto.has(key)) {
+            lotesPorProducto.set(key, state.despensa
+                .filter(l => l.activa && String(l.productoId) === key)
+                .map(l => ({ resto: parseFloat(l.cantidad) || 0, caducidad: l.fecha_caducidad || null }))
+                .sort((a, b) => (a.caducidad || '9999-99-99').localeCompare(b.caducidad || '9999-99-99')));
+        }
+        return lotesPorProducto.get(key);
+    };
 
     state.menuSemanal
-        .filter(e => e.activa && e.fecha >= fechaInicio && (!fechaFin || e.fecha <= fechaFin))
+        .filter(e => e.activa && e.fecha >= hoy)
+        .sort((a, b) => a.fecha.localeCompare(b.fecha) || TIPOS_COMIDA.indexOf(a.tipo_comida) - TIPOS_COMIDA.indexOf(b.tipo_comida))
         .forEach(entrada => {
             const receta = getRecetaDeEntrada(entrada);
             if (!receta) return;
             const factor = (parseFloat(entrada.comensales) || 1) / (parseFloat(receta.comensales_base) || 1);
             getIngredientesEfectivos(receta).forEach(ing => {
                 if (esProductoTupper(ing.productoId)) return; // un tupper se hace en casa, no se compra
-                const cantidad = (parseFloat(ing.cantidad) || 0) * factor;
-                necesidades[ing.productoId] = (necesidades[ing.productoId] || 0) + cantidad;
+                let falta = (parseFloat(ing.cantidad) || 0) * factor;
+                for (const lote of getLotes(ing.productoId)) {
+                    if (falta <= 0) break;
+                    if (lote.caducidad && lote.caducidad < entrada.fecha) continue; // ya caducado ese día
+                    const toma = Math.min(lote.resto, falta);
+                    lote.resto -= toma;
+                    falta -= toma;
+                }
+                falta = round2(falta);
+                if (falta <= 0) return;
+
+                const aparte = !!getProducto(ing.productoId)?.compra_aparte;
+                // Si la compra que lo cubría ya pasó (fecha anterior a hoy), es un faltante: se
+                // guarda con esa fecha pasada y la lista lo muestra en su sección propia.
+                const fechaCompra = aparte ? entrada.fecha : getCompraQueCubre(entrada.fecha, entrada.tipo_comida);
+                const key = `${ing.productoId}|${fechaCompra}`;
+                const previo = necesidades.get(key);
+                necesidades.set(key, { productoId: ing.productoId, fechaCompra, cantidad: (previo ? previo.cantidad : 0) + falta });
             });
         });
+    return necesidades;
+}
 
-    // Incluye también los productos del menú que ya tenían una fila pendiente en la lista,
-    // por si ahora ya no hacen falta (para poder eliminarlos) o hacen falta menos/más.
-    const productoIdsRelevantes = new Set([
-        ...Object.keys(necesidades),
-        ...state.listaCompra.filter(li => li.origen === 'menu' && !li.comprado).map(li => String(li.productoId))
-    ]);
-
-    for (const productoId of productoIdsRelevantes) {
-        const cantidadNecesaria = necesidades[productoId] || 0;
-        const disponible = getStockDisponible(productoId);
-        const aComprar = round2(Math.max(0, cantidadNecesaria - disponible));
-        const existente = state.listaCompra.find(li => li.origen === 'menu' && !li.comprado && String(li.productoId) === String(productoId));
-
-        if (aComprar > 0) {
-            if (existente) {
-                await apiRequest('editar_lista_compra_item', 'PATCH', { id: existente.id, cantidad: aComprar });
-            } else {
-                await apiRequest('lista_compra_item', 'POST', { productoId, cantidad: aComprar, origen: 'menu' });
-            }
-        } else if (existente) {
-            await apiRequest('eliminar_lista_compra_item', 'DELETE', { id: existente.id });
+// Sincroniza las filas lista_compra con origen='menu' pendientes con lo que pide el menú:
+// una fila por producto y compra. Las ya compradas no se tocan. Devuelve cuántas escrituras
+// han fallado y el primer error, para avisar en vez de dar la lista por buena.
+async function generarListaCompra() {
+    const necesidades = calcularNecesidadesCompra();
+    let fallos = 0;
+    let primerError = '';
+    const escribir = async (action, method, data) => {
+        const res = await apiRequest(action, method, data);
+        if (!res || !res.success) {
+            fallos++;
+            if (!primerError) primerError = res?.error || 'error desconocido';
         }
+    };
+
+    const existentes = new Map();
+    state.listaCompra.filter(li => li.origen === 'menu' && !li.comprado).forEach(li => {
+        const key = `${li.productoId}|${li.fecha_compra || ''}`;
+        if (!existentes.has(key)) existentes.set(key, []);
+        existentes.get(key).push(li);
+    });
+
+    for (const [key, necesidad] of necesidades) {
+        const cantidad = round2(necesidad.cantidad);
+        const filas = existentes.get(key) || [];
+        existentes.delete(key);
+        if (filas.length === 0) {
+            await escribir('lista_compra_item', 'POST', {
+                productoId: necesidad.productoId, cantidad, origen: 'menu', fecha_compra: necesidad.fechaCompra
+            });
+            continue;
+        }
+        const [primera, ...sobrantes] = filas;
+        if (round2(parseFloat(primera.cantidad) || 0) !== cantidad) {
+            await escribir('editar_lista_compra_item', 'PATCH', { id: primera.id, cantidad });
+        }
+        for (const fila of sobrantes) await escribir('eliminar_lista_compra_item', 'DELETE', { id: fila.id });
     }
+
+    // Lo que ya no hace falta (o está en otra compra / sin fecha, de listas anteriores).
+    for (const filas of existentes.values()) {
+        for (const fila of filas) await escribir('eliminar_lista_compra_item', 'DELETE', { id: fila.id });
+    }
+    return { fallos, primerError };
 }
 
 // Reposición automática: productos con productos.stock_minimo configurado cuyo stock
@@ -113,6 +153,8 @@ async function actualizarListaReposicion() {
 // que lo de la misma sección del súper quede junto.
 function compararItemsCompra(a, b) {
     if (a.comprado !== b.comprado) return a.comprado ? 1 : -1;
+    // En "Aparte" (fechaAparte vacío en el resto) primero lo que se necesita antes.
+    if (a.fechaAparte !== b.fechaAparte) return a.fechaAparte.localeCompare(b.fechaAparte);
     return compararProductosPorCategoria(getProducto(a.productoId), getProducto(b.productoId));
 }
 
@@ -163,6 +205,11 @@ function renderCompraChipsSupermercado() {
     ).join('');
 }
 
+// La lista se reparte en secciones: una por cada compra (día de compra, ver
+// getFechaCompraDeComida()) y una final "Aparte" con los productos marcados como compra
+// aparte (cada uno con el día en que se necesita). Las filas sin fecha de compra (a mano,
+// reposición) van a la primera compra; si no hay ninguna, a una sección "A comprar".
+// Dentro de cada sección:
 // La lista muestra UNA fila por producto aunque esté por varios motivos (menú,
 // reposición, a mano): las filas de lista_compra del mismo producto se agrupan
 // (agruparListaCompra()). La fila enseña todas las etiquetas de origen y la MAYOR de sus
@@ -175,11 +222,39 @@ let compraGruposActuales = new Map();
 // Orden de los motivos dentro de un grupo y del color del borde de la fila (el primero manda).
 const ORDEN_ORIGEN_COMPRA = ['menu', 'minimo', 'manual'];
 
+const SECCION_APARTE = 'aparte';
+const SECCION_SIN_FECHA = 'sin-fecha';
+// Lo que tocaba comprar en una compra que ya pasó y sigue pendiente (se olvidó o faltó).
+const SECCION_FALTANTE = 'faltante';
+const seccionCompra = fecha => `compra:${fecha}`;
+
+// Fecha de la primera compra futura (hoy incluido) de la lista: las filas sin fecha caen en ella.
+function getPrimeraCompraLista() {
+    const hoy = todayISO();
+    let primera = null;
+    state.listaCompra.forEach(li => {
+        if (!li.fecha_compra || li.fecha_compra < hoy || getProducto(li.productoId)?.compra_aparte) return;
+        if (!primera || li.fecha_compra < primera) primera = li.fecha_compra;
+    });
+    return primera;
+}
+
+// Sección de la lista a la que pertenece una fila.
+function getSeccionItemCompra(item, primeraCompra) {
+    if (getProducto(item.productoId)?.compra_aparte) return SECCION_APARTE;
+    if (item.fecha_compra) return item.fecha_compra < todayISO() ? SECCION_FALTANTE : seccionCompra(item.fecha_compra);
+    return primeraCompra ? seccionCompra(primeraCompra) : SECCION_SIN_FECHA;
+}
+
 function agruparListaCompra(items) {
+    const primeraCompra = getPrimeraCompraLista();
     const grupos = new Map();
     items.forEach(item => {
-        const key = `${item.productoId}|${item.comprado ? 1 : 0}`;
-        if (!grupos.has(key)) grupos.set(key, { key, productoId: item.productoId, comprado: !!item.comprado, filas: [] });
+        const seccion = getSeccionItemCompra(item, primeraCompra);
+        // En "Aparte" cada día en que se necesita es una fila distinta.
+        const fechaAparte = seccion === SECCION_APARTE ? (item.fecha_compra || '') : '';
+        const key = `${item.productoId}|${item.comprado ? 1 : 0}|${seccion}|${fechaAparte}`;
+        if (!grupos.has(key)) grupos.set(key, { key, productoId: item.productoId, comprado: !!item.comprado, seccion, fechaAparte, filas: [] });
         grupos.get(key).filas.push(item);
     });
     grupos.forEach(g => {
@@ -189,21 +264,56 @@ function agruparListaCompra(items) {
     return [...grupos.values()];
 }
 
+function tituloSeccionCompra(seccion) {
+    if (seccion === SECCION_APARTE) return 'Aparte';
+    if (seccion === SECCION_SIN_FECHA) return 'A comprar';
+    if (seccion === SECCION_FALTANTE) return 'Faltante de la compra anterior';
+    const fecha = seccion.slice('compra:'.length);
+    const dia = `${nombreDiaSemana(fecha)} ${formatDate(fecha).slice(0, 5)}`;
+    return fecha === todayISO() ? `Hoy · ${dia}` : `Compra del ${dia.charAt(0).toLowerCase()}${dia.slice(1)}`;
+}
+
+// Secciones abiertas/cerradas por el usuario (la primera va abierta si no ha tocado nada).
+const compraSeccionesAbiertas = new Map();
+
 function renderListaCompra() {
     renderCompraChipsSupermercado();
     const filtrando = state.compraFiltro.supermercado !== 'todos';
-    // Una única lista, sin separar por origen: una fila por producto, ordenada por
-    // categoría y nombre (compararItemsCompra()), con lo comprado al final.
+    // Una fila por producto dentro de cada compra, ordenada por categoría y nombre
+    // (compararItemsCompra()), con lo comprado al final.
     const grupos = agruparListaCompra(state.listaCompra.filter(pasaFiltroSupermercado)).sort(compararItemsCompra);
     compraGruposActuales = new Map(grupos.map(g => [g.key, g]));
 
+    // Primero el faltante de la compra anterior, luego las compras por fecha y "Aparte" al final.
+    const porSeccion = new Map();
+    grupos.forEach(g => {
+        if (!porSeccion.has(g.seccion)) porSeccion.set(g.seccion, []);
+        porSeccion.get(g.seccion).push(g);
+    });
+    const rango = s => s === SECCION_FALTANTE ? 0 : s === SECCION_APARTE ? 2 : 1;
+    const secciones = [...porSeccion.keys()].sort((a, b) => rango(a) - rango(b) || a.localeCompare(b));
+    // Abiertas por defecto: el faltante y la primera compra normal.
+    const primeraNormal = secciones.find(s => s !== SECCION_FALTANTE);
+
     DOM.compraEmpty.classList.toggle('hidden', state.listaCompra.length > 0);
     DOM.compraList.innerHTML = grupos.length > 0
-        ? grupos.map(compraGrupoHtml).join('')
+        ? secciones.map(seccion => {
+            const abierta = compraSeccionesAbiertas.has(seccion)
+                ? compraSeccionesAbiertas.get(seccion)
+                : seccion === SECCION_FALTANTE || seccion === primeraNormal;
+            const pendientes = porSeccion.get(seccion).filter(g => !g.comprado).length;
+            return `<details class="compra-seccion" data-compra-seccion="${seccion}" ${abierta ? 'open' : ''}>
+                <summary><span class="compra-seccion-titulo">${escapeHtml(tituloSeccionCompra(seccion))}</span><span class="compra-seccion-cuenta">${pendientes} por comprar</span></summary>
+                <div class="compra-seccion-items">${porSeccion.get(seccion).map(compraGrupoHtml).join('')}</div>
+            </details>`;
+        }).join('')
         : filtrando && state.listaCompra.length > 0
             ? '<p class="empty-state-inline">Nada de este supermercado en la lista.</p>'
             : '';
 
+    DOM.compraList.querySelectorAll('[data-compra-seccion]').forEach(det => {
+        det.addEventListener('toggle', () => compraSeccionesAbiertas.set(det.dataset.compraSeccion, det.open));
+    });
     DOM.compraList.querySelectorAll('[data-compra-checkbox]').forEach(cb => {
         cb.addEventListener('change', () => toggleCompradoCompra(cb.dataset.compraCheckbox, cb.checked));
     });
@@ -263,6 +373,7 @@ function compraItemMetaHtml(grupo, producto) {
     const partes = [tagsOrigenGrupoHtml(grupo)];
     if (producto.supermercado) partes.push(`<span class="tag-supermercado">${escapeHtml(producto.supermercado)}</span>`);
     if (producto.categoria) partes.push(escapeHtml(producto.categoria));
+    if (grupo.fechaAparte) partes.push(`Para el ${escapeHtml(nombreDiaSemana(grupo.fechaAparte).toLowerCase())} ${escapeHtml(formatDate(grupo.fechaAparte).slice(0, 5))}`);
     if (grupo.filas.some(f => f.origen === 'minimo')) partes.push(compraMinimoMetaHtml(grupo.productoId, producto));
     return `<span class="item-meta">${partes.join(' · ')}</span>`;
 }
@@ -317,12 +428,18 @@ function compraMotivoHtml(item, producto) {
 
     if (item.origen === 'menu') {
         // Desglose por receta del menú (recalculado contra el menú actual).
-        const usos = getUsosDeProductoEnMenu(item.productoId);
+        // Solo los platos de esta compra (o del día concreto, si es compra aparte).
+        let usos = getUsosDeProductoEnMenu(item.productoId);
+        if (item.fecha_compra) {
+            usos = usos.filter(u => producto.compra_aparte
+                ? u.entrada.fecha === item.fecha_compra
+                : getCompraQueCubre(u.entrada.fecha, u.entrada.tipo_comida) === item.fecha_compra);
+        }
         if (usos.length === 0) {
             explicacion = 'Ya no aparece en el menú actual (puede que el menú haya cambiado desde que se generó la lista).';
         } else {
             const necesario = round2(usos.reduce((sum, u) => sum + u.cantidadNecesaria, 0));
-            explicacion = `Necesario en total: ${formatCantidad(necesario, unidad)} · Ya tienes: ${formatCantidad(disponible, unidad)}`;
+            explicacion = `Necesario en estos platos: ${formatCantidad(necesario, unidad)} · Ya tienes: ${formatCantidad(disponible, unidad)}`;
             detalle = usos.map(u => compraInfoRowHtml(u, unidad)).join('');
         }
     } else if (item.origen === 'minimo') {

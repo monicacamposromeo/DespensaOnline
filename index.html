@@ -160,6 +160,7 @@
                             <button class="btn btn-secondary btn-icon-only" id="btn-week-next" aria-label="Semana siguiente">›</button>
                         </div>
                         <button class="btn btn-secondary" id="btn-week-today">Hoy</button>
+                        <button class="btn btn-secondary" id="btn-dia-compra" title="Día de compra de esta semana"><svg class="icon-sm"><use href="#ic-cart"/></svg><span id="dia-compra-label"></span></button>
                         <button class="btn btn-secondary" id="btn-compartir-menu">Compartir</button>
                     </div>
 
@@ -238,6 +239,20 @@
                         </div>
 
                         <div class="card config-card">
+                            <h3>Día de compra</h3>
+                            <select id="in-ajuste-dia-compra" class="form-select" aria-label="Día de compra habitual">
+                                <option value="0">Lunes</option>
+                                <option value="1">Martes</option>
+                                <option value="2">Miércoles</option>
+                                <option value="3">Jueves</option>
+                                <option value="4">Viernes</option>
+                                <option value="5">Sábado</option>
+                                <option value="6">Domingo</option>
+                            </select>
+                            <p class="config-hint">Día de la semana en que haces la compra grande. La lista de la compra se reparte por compras: lo que cocinas hasta la comida de ese día entra en la compra anterior, y desde la cena, en la de ese día. Puedes cambiar el día de una semana concreta desde el Menú. Se aplica en todos tus dispositivos.</p>
+                        </div>
+
+                        <div class="card config-card">
                             <h3>Apariencia</h3>
                             <button class="theme-toggle" id="btn-theme-toggle" aria-label="Cambiar tema">
                                 <span class="theme-text">Modo oscuro</span>
@@ -274,11 +289,15 @@
                                     <select id="in-producto-supermercado" class="form-select" aria-label="Supermercado"></select>
                                     <input type="text" id="in-producto-supermercado-nuevo" class="form-input hidden" placeholder="Nombre del supermercado nuevo">
                                 </div>
+                                <label class="checkbox-field">
+                                    <input type="checkbox" id="in-producto-compra-aparte">
+                                    Compra aparte
+                                </label>
                                 <input type="hidden" id="in-producto-icono" value="">
                                 <button type="submit" class="btn btn-primary" id="btn-submit-producto">Añadir</button>
                                 <button type="button" class="btn btn-secondary hidden" id="btn-cancel-edit-producto">Cancelar</button>
                             </form>
-                            <p class="config-hint">Si pones un stock mínimo, cuando la despensa baje de esa cantidad el producto se añadirá solo a "Reposición automática" en la Lista de la Compra. El supermercado (opcional) sirve para filtrar la Lista de la Compra por tienda.</p>
+                            <p class="config-hint">Si pones un stock mínimo, cuando la despensa baje de esa cantidad el producto se añadirá solo a "Reposición automática" en la Lista de la Compra. El supermercado (opcional) sirve para filtrar la Lista de la Compra por tienda. "Compra aparte" saca el producto de la compra semanal (pan, pescado fresco…): saldrá en la sección "Aparte" de la lista, con el día en que lo necesitas.</p>
                             <div class="catalog-toolbar">
                                 <input type="text" id="productos-search" class="search-input" placeholder="Buscar producto…">
                                 <select id="productos-sort" class="form-select">
@@ -547,6 +566,29 @@
                 <div class="modal-actions">
                     <button type="button" class="btn btn-danger hidden" id="btn-delete-nota-dia">Borrar nota</button>
                     <button type="button" class="btn btn-secondary" id="btn-cancel-nota-dia">Cancelar</button>
+                    <button type="submit" class="btn btn-primary">Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal: día de compra de una semana concreta (js/menu.js; ajuste `compras_excepciones`) -->
+    <div class="modal-backdrop hidden" id="modal-dia-compra">
+        <div class="modal">
+            <div class="sheet-handle"></div>
+            <div class="modal-header">
+                <h2>Día de compra de esta semana</h2>
+                <button class="modal-close" id="btn-close-modal-dia-compra" aria-label="Cerrar"><svg class="icon-sm"><use href="#ic-x"/></svg></button>
+            </div>
+            <form id="form-dia-compra">
+                <div class="form-group">
+                    <label for="in-dia-compra-fecha">Día de compra</label>
+                    <input type="date" id="in-dia-compra-fecha" class="form-input" required>
+                    <p class="config-hint" id="dia-compra-hint"></p>
+                </div>
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-secondary hidden" id="btn-restablecer-dia-compra">Volver al día habitual</button>
+                    <button type="button" class="btn btn-secondary" id="btn-cancel-dia-compra">Cancelar</button>
                     <button type="submit" class="btn btn-primary">Guardar</button>
                 </div>
             </form>

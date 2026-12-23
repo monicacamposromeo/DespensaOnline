@@ -548,6 +548,25 @@ textarea.form-input { resize: vertical; font-family: inherit; }
 .tag-origen.origen-menu { background: var(--origen-menu-light); color: var(--origen-menu); }
 .tag-origen.origen-minimo { background: var(--warning-light); color: var(--warning); }
 .tag-origen.origen-manual { background: var(--bg-sunken); color: var(--text-secondary); }
+/* Secciones de la lista: una por compra (+ "Aparte"). */
+.compra-seccion { margin-bottom: 4px; }
+.compra-seccion > summary {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 10px; cursor: pointer;
+    padding: 8px 2px; list-style: none; border-bottom: 1px solid var(--border-color); margin-bottom: 8px;
+}
+.compra-seccion > summary::-webkit-details-marker { display: none; }
+.compra-seccion > summary::before { content: '▸'; color: var(--text-muted); margin-right: 6px; }
+.compra-seccion[open] > summary::before { content: '▾'; }
+.compra-seccion-titulo { font-weight: 700; flex: 1; }
+.compra-seccion-cuenta { font-size: 0.8rem; color: var(--text-muted); }
+.compra-seccion-items { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; }
+/* Día de compra en el menú. */
+.menu-compra-tag {
+    display: inline-block; margin-top: 4px; font-size: 0.7rem; font-weight: 700; padding: 1px 7px;
+    border-radius: 999px; background: var(--origen-menu-light); color: var(--origen-menu);
+}
+.menu-compra-aviso { font-size: 0.82rem; color: var(--origen-menu); margin: 6px 0 2px; }
+.btn.btn-cambiado { border-color: var(--warning); }
 .compra-leyenda { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; }
 .compra-leyenda-texto { font-size: 0.8rem; color: var(--text-muted); flex-basis: 100%; }
 .compra-info-origen { margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 6px; }

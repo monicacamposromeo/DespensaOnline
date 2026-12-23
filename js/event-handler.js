@@ -105,6 +105,7 @@ function initConfigActions() {
     DOM.btnCancelEditProducto.addEventListener('click', cancelarEdicionProducto);
     DOM.formNuevaUbicacion.addEventListener('submit', handleNuevaUbicacionSubmit);
     DOM.inAjusteLlevoTupper.addEventListener('change', handleLlevoTupperChange);
+    DOM.inAjusteDiaCompra.addEventListener('change', handleDiaCompraChange);
     wireCategoriaSelect(DOM.inProductoCategoria, DOM.inProductoCategoriaNueva);
     wireSelectConNuevo(DOM.inProductoSupermercado, DOM.inProductoSupermercadoNuevo, SUPERMERCADO_NUEVO_VALUE);
     DOM.productosSearch.addEventListener('input', (e) => { state.productosFiltro.search = e.target.value; renderProductosConfig(); });
@@ -180,6 +181,11 @@ function initMenuActions() {
     DOM.btnWeekToday.addEventListener('click', goToCurrentWeek);
     initCompartirMenu();
     DOM.btnGenerarLista.addEventListener('click', handleGenerarListaClick);
+    DOM.btnDiaCompra.addEventListener('click', openDiaCompraModal);
+    DOM.btnCloseModalDiaCompra.addEventListener('click', closeDiaCompraModal);
+    DOM.btnCancelDiaCompra.addEventListener('click', closeDiaCompraModal);
+    DOM.formDiaCompra.addEventListener('submit', handleDiaCompraSubmit);
+    DOM.btnRestablecerDiaCompra.addEventListener('click', handleRestablecerDiaCompra);
     DOM.btnCloseModalMenuEntry.addEventListener('click', closeMenuEntryModal);
     DOM.btnCancelMenuEntry.addEventListener('click', closeMenuEntryModal);
     DOM.formMenuEntry.addEventListener('submit', handleMenuEntryFormSubmit);

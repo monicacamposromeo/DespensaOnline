@@ -329,7 +329,8 @@ function applyWriteAction(action, data, persist) {
             state.productos.push({
                 id, nombre: data.nombre, categoria: data.categoria || '', unidad: data.unidad || 'ud',
                 stock_minimo: data.stock_minimo ? parseFloat(data.stock_minimo) : null,
-                supermercado: data.supermercado || null, icono: data.icono || '🍽️', activa: true
+                supermercado: data.supermercado || null, icono: data.icono || '🍽️', activa: true,
+                compra_aparte: !!data.compra_aparte
             });
             commit();
             return { success: true, id, message: 'Producto creado' };
@@ -344,6 +345,7 @@ function applyWriteAction(action, data, persist) {
             if (data.supermercado !== undefined) p.supermercado = data.supermercado || null;
             if (data.icono !== undefined) p.icono = data.icono;
             if (data.activa !== undefined) p.activa = !!data.activa;
+            if (data.compra_aparte !== undefined) p.compra_aparte = !!data.compra_aparte;
             commit();
             return { success: true, message: 'Producto actualizado' };
         }
@@ -486,7 +488,7 @@ function applyWriteAction(action, data, persist) {
 
         case 'lista_compra_item': {
             const id = nextId(state.listaCompra);
-            state.listaCompra.push({ id, productoId: Number(data.productoId), cantidad: parseFloat(data.cantidad) || 0, comprado: false, origen: data.origen || 'manual', fecha_creacion: new Date().toISOString() });
+            state.listaCompra.push({ id, productoId: Number(data.productoId), cantidad: parseFloat(data.cantidad) || 0, comprado: false, origen: data.origen || 'manual', fecha_creacion: new Date().toISOString(), fecha_compra: data.fecha_compra || null });
             commit();
             return { success: true, id, message: 'Producto añadido a la lista de la compra' };
         }
@@ -495,6 +497,7 @@ function applyWriteAction(action, data, persist) {
             if (!li) return { success: false, error: 'Producto no encontrado en la lista' };
             if (data.cantidad !== undefined) li.cantidad = parseFloat(data.cantidad) || 0;
             if (data.comprado !== undefined) li.comprado = !!data.comprado;
+            if (data.fecha_compra !== undefined) li.fecha_compra = data.fecha_compra || null;
             commit();
             return { success: true, message: 'Lista de la compra actualizada' };
         }

@@ -5,12 +5,21 @@
 function renderRecetas() {
     const categoria = state.recetasFiltro.categoria;
     const recetasActivas = state.recetas.filter(r => r.activa);
-    const recetasFiltradas = recetasActivas.filter(r => categoria === 'todas' || r.categoria === categoria);
+    const q = normalizarTexto(state.recetasFiltro.search);
+    const coincideBusqueda = (r) => {
+        if (!q) return true;
+        if (normalizarTexto(r.nombre).includes(q)) return true;
+        return getIngredientesReceta(r.id).some(ri => {
+            const p = getProducto(ri.productoId);
+            return p && normalizarTexto(p.nombre).includes(q);
+        });
+    };
+    const recetasFiltradas = recetasActivas.filter(r => (categoria === 'todas' || r.categoria === categoria) && coincideBusqueda(r));
 
     DOM.recetasEmpty.classList.toggle('hidden', recetasActivas.length > 0);
 
     if (recetasActivas.length > 0 && recetasFiltradas.length === 0) {
-        DOM.recetasList.innerHTML = '<p class="empty-state-inline">No hay recetas en esta categoría.</p>';
+        DOM.recetasList.innerHTML = `<p class="empty-state-inline">${q ? 'Ninguna receta coincide con la búsqueda.' : 'No hay recetas en esta categoría.'}</p>`;
     } else if (categoria === 'todas') {
         // Sin filtro de categoría: agrupar por categoría para verlo todo de un vistazo.
         DOM.recetasList.innerHTML = agruparRecetasPorCategoriaHtml(recetasFiltradas);

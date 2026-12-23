@@ -45,7 +45,7 @@ const state = {
     editingLoteGrupoPrefill: null,
 
     despensaFiltro: { search: '', ubicacion: 'todas', anadido: 'todo', anadidoDesde: '' },
-    recetasFiltro: { categoria: 'todas' },
+    recetasFiltro: { categoria: 'todas', search: '' },
     productosFiltro: { search: '', sort: 'nombre-asc' },
     compraFiltro: { supermercado: 'todos' },
 
@@ -117,6 +117,7 @@ const DOM = {
 
     // Recetas screen
     recetasChipsCategoria: document.getElementById('recetas-chips-categoria'),
+    recetasSearch: document.getElementById('recetas-search'),
     btnAddReceta: document.getElementById('btn-add-receta'),
     recetasList: document.getElementById('recetas-list'),
     recetasEmpty: document.getElementById('recetas-empty'),

@@ -164,6 +164,7 @@ function initRecetasActions() {
         DOM.inRecetaTupperProducto.value = '';
         actualizarCampoTupperReceta();
     });
+    DOM.recetasSearch.addEventListener('input', (e) => { state.recetasFiltro.search = e.target.value; renderRecetas(); });
     DOM.recetasChipsCategoria.addEventListener('click', (e) => {
         const chip = e.target.closest('.chip');
         if (!chip) return;
